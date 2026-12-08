@@ -1,19 +1,19 @@
 """Research-only checks using synthetic public-data catalog fixtures."""
+
 import json
 from types import SimpleNamespace
 
+import ckan.model as model
 import pytest
 import rdflib
+from ckan.tests import helpers
 from rdflib.compare import isomorphic
 
-import ckan.model as model
-from ckan.tests import helpers
 from ckanext.dcat.harvesters.rdf import DCATRDFHarvester
 from ckanext.harvest.model import HarvestJob, HarvestObject
 from ckanext.stadtzh_losdharvest import harvester as harvester_module
 from ckanext.stadtzh_losdharvest.harvester import StadtzhLosdHarvester
 from ckanext.stadtzh_losdharvest.profiles import StadtzhLosdDcatProfile
-
 
 PREFIXES = """
 @prefix dcat: <http://www.w3.org/ns/dcat#> .
