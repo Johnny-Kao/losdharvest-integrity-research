@@ -16,7 +16,7 @@ jobs:
           black --diff --check ckanext/
 
   test:
-    needs: lint
+    # Research smoke checks run even if formatting checks fail.
     strategy:
       matrix:
         ckan-version: ["2.11"]
@@ -76,5 +76,15 @@ jobs:
         run: |
           ckan -c test.ini db init
           ckan -c test.ini db pending-migrations --apply
+      - name: Record dependencies
+        run: pip freeze > gc-dependencies.txt
       - name: Run tests
-        run: pytest --ckan-ini=test.ini --cov=ckanext.stadtzh_losdharvest --disable-warnings ckanext/stadtzh_losdharvest/tests
+        run: pytest --ckan-ini=test.ini --cov=ckanext.stadtzh_losdharvest --disable-warnings --junitxml=gc-integrity.xml ckanext/stadtzh_losdharvest/tests
+      - name: Collect GC evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalog-integrity-evidence
+          path: |
+            gc-dependencies.txt
+            gc-integrity.xml
