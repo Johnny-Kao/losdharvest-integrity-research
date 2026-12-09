@@ -113,9 +113,12 @@ class StadtzhLosdHarvester(DCATRDFHarvester):
             self._save_gather_error(f"Error parsing the views graph: {e}", harvest_job)
             return None, None
 
+        return self._merge_view_graphs(parser.views(), harvest_job, content_type)
+
+    def _merge_view_graphs(self, views, harvest_job, content_type):
         results = Graph()
 
-        for view_url in parser.views():
+        for view_url in views:
             view, view_type = super(DCATRDFHarvester, self)._get_content_and_type(
                 view_url, harvest_job
             )
@@ -140,7 +143,7 @@ class StadtzhLosdHarvester(DCATRDFHarvester):
                     value = bnodes.setdefault(value, BNode())
                 results.add((subject, predicate, value))
 
-        return results.serialize(format="turtle") if results else "", "text/turtle"
+        return (results.serialize(format="turtle") if results else ""), "text/turtle"
 
     def _get_guid(self, dataset_dict, source_url=None):
         """
