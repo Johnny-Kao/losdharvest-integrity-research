@@ -7,11 +7,12 @@ import ckan.model as model
 import ckan.plugins as p
 import requests
 from ckan.logic import get_action
+from rdflib import BNode, Graph
 
 from ckanext.dcat.harvesters.rdf import DCATRDFHarvester
 from ckanext.dcat.interfaces import IDCATRDFHarvester
 from ckanext.dcat.processors import RDFParserException
-from ckanext.stadtzh_losdharvest.processors import LosdViewsParser
+from ckanext.stadtzh_losdharvest.processors import LosdParser, LosdViewsParser
 
 log = logging.getLogger(__name__)
 
@@ -69,8 +70,8 @@ class StadtzhLosdHarvester(DCATRDFHarvester):
     def _get_content_and_type(self, views_url, harvest_job, page=1, content_type=None):
         """
         Overwritten from parent method because our source url goes to a
-        list of links to views. We need to get all those links out first,
-        and then get their content and concatenate it together.
+        list of links to views. Parse each RDF document independently before
+        merging its graph, keeping blank node identifiers document-local.
         """
         if not views_url.lower().startswith("http"):
             self._save_gather_error(
@@ -112,17 +113,34 @@ class StadtzhLosdHarvester(DCATRDFHarvester):
             self._save_gather_error(f"Error parsing the views graph: {e}", harvest_job)
             return None, None
 
-        results = ""
+        results = Graph()
 
         for view_url in parser.views():
-            # Pass this UriRef to the parent _get_content_and_type method,
-            # get the content and concatenate it to existing content
             view, view_type = super(DCATRDFHarvester, self)._get_content_and_type(
                 view_url, harvest_job
             )
-            results += view
+            if view is None:
+                return None, None
 
-        return results, content_type
+            view_parser = LosdParser()
+            try:
+                view_parser.parse(view, _format=view_type or content_type)
+            except RDFParserException as e:
+                self._save_gather_error(
+                    f"Error parsing the view graph {view_url}: {e}", harvest_job
+                )
+                return None, None
+
+            # Blank node labels are scoped to their original RDF document.
+            bnodes = {}
+            for subject, predicate, value in view_parser.g:
+                if isinstance(subject, BNode):
+                    subject = bnodes.setdefault(subject, BNode())
+                if isinstance(value, BNode):
+                    value = bnodes.setdefault(value, BNode())
+                results.add((subject, predicate, value))
+
+        return results.serialize(format="turtle") if results else "", "text/turtle"
 
     def _get_guid(self, dataset_dict, source_url=None):
         """
