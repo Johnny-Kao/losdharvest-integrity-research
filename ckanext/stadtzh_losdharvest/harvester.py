@@ -6,8 +6,8 @@ import logging
 import ckan.model as model
 import ckan.plugins as p
 import requests
-from rdflib import Graph
 from ckan.logic import get_action
+from rdflib import Graph
 
 from ckanext.dcat.harvesters.rdf import DCATRDFHarvester
 from ckanext.dcat.interfaces import IDCATRDFHarvester
@@ -113,9 +113,12 @@ class StadtzhLosdHarvester(DCATRDFHarvester):
             self._save_gather_error(f"Error parsing the views graph: {e}", harvest_job)
             return None, None
 
+        return self._merge_view_graphs(parser.views(), harvest_job, content_type)
+
+    def _merge_view_graphs(self, views, harvest_job, content_type):
         results = Graph()
 
-        for view_url in parser.views():
+        for view_url in views:
             view, view_type = super(DCATRDFHarvester, self)._get_content_and_type(
                 view_url, harvest_job
             )
