@@ -10,7 +10,7 @@ from ckan.tests import helpers
 from rdflib.compare import isomorphic
 
 from ckanext.dcat.harvesters.rdf import DCATRDFHarvester
-from ckanext.harvest.model import HarvestJob, HarvestObject
+from ckanext.harvest.model import HarvestGatherError, HarvestJob, HarvestObject
 from ckanext.stadtzh_losdharvest import harvester as harvester_module
 from ckanext.stadtzh_losdharvest.harvester import StadtzhLosdHarvester
 from ckanext.stadtzh_losdharvest.profiles import StadtzhLosdDcatProfile
@@ -83,7 +83,11 @@ def mock_independent_documents(monkeypatch, serialization):
     def get_document(self, url, job):
         return documents[str(url)], "text/turtle"
 
-    monkeypatch.setattr(harvester_module.requests, "Session", Session)
+    monkeypatch.setattr(
+        harvester_module,
+        "requests",
+        SimpleNamespace(Session=Session, exceptions=harvester_module.requests.exceptions),
+    )
     monkeypatch.setattr(
         DCATRDFHarvester.__mro__[1], "_get_content_and_type", get_document
     )
@@ -141,7 +145,11 @@ def empty_catalog(monkeypatch):
         job = model.Session.query(HarvestJob).filter_by(id=created["id"]).one()
         object_ids = harvester.gather_stage(job)
         if not object_ids:
-            raise RuntimeError("Synthetic catalog gather did not produce objects")
+            errors = model.Session.query(HarvestGatherError).filter_by(job=job).all()
+            raise RuntimeError(
+                f"Synthetic catalog gather did not produce objects: "
+                f"{[error.message for error in errors]}"
+            )
         for object_id in object_ids:
             obj = model.Session.query(HarvestObject).filter_by(id=object_id).one()
             if harvester.fetch_stage(obj) is not True:
