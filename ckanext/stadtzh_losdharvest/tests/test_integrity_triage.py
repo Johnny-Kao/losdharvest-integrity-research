@@ -86,7 +86,9 @@ def mock_independent_documents(monkeypatch, serialization):
     monkeypatch.setattr(
         harvester_module,
         "requests",
-        SimpleNamespace(Session=Session, exceptions=harvester_module.requests.exceptions),
+        SimpleNamespace(
+            Session=Session, exceptions=harvester_module.requests.exceptions
+        ),
     )
     monkeypatch.setattr(
         DCATRDFHarvester.__mro__[1], "_get_content_and_type", get_document
