@@ -7,12 +7,11 @@ import ckan.model as model
 import ckan.plugins as p
 import requests
 from ckan.logic import get_action
-from rdflib import Graph
 
 from ckanext.dcat.harvesters.rdf import DCATRDFHarvester
 from ckanext.dcat.interfaces import IDCATRDFHarvester
 from ckanext.dcat.processors import RDFParserException
-from ckanext.stadtzh_losdharvest.processors import LosdParser, LosdViewsParser
+from ckanext.stadtzh_losdharvest.processors import LosdViewsParser
 
 log = logging.getLogger(__name__)
 
@@ -71,7 +70,7 @@ class StadtzhLosdHarvester(DCATRDFHarvester):
         """
         Overwritten from parent method because our source url goes to a
         list of links to views. We need to get all those links out first,
-        and then merge their independently parsed RDF graphs.
+        and then get their content and concatenate it together.
         """
         if not views_url.lower().startswith("http"):
             self._save_gather_error(
@@ -113,30 +112,17 @@ class StadtzhLosdHarvester(DCATRDFHarvester):
             self._save_gather_error(f"Error parsing the views graph: {e}", harvest_job)
             return None, None
 
-        return self._merge_view_graphs(parser.views(), harvest_job, content_type)
+        results = ""
 
-    def _merge_view_graphs(self, views, harvest_job, content_type):
-        results = Graph()
-
-        for view_url in views:
+        for view_url in parser.views():
+            # Pass this UriRef to the parent _get_content_and_type method,
+            # get the content and concatenate it to existing content
             view, view_type = super(DCATRDFHarvester, self)._get_content_and_type(
                 view_url, harvest_job
             )
-            if view is None:
-                return None, None
+            results += view
 
-            # Blank node identifiers are scoped to each RDF document.
-            view_parser = LosdParser()
-            try:
-                view_parser.parse(view, _format=view_type or content_type)
-            except RDFParserException as e:
-                self._save_gather_error(
-                    f"Error parsing the view graph {view_url}: {e}", harvest_job
-                )
-                return None, None
-            results += view_parser.g
-
-        return results.serialize(format="turtle"), "text/turtle"
+        return results, content_type
 
     def _get_guid(self, dataset_dict, source_url=None):
         """
