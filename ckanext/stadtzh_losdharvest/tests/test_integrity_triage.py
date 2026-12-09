@@ -43,9 +43,7 @@ def snapshot(*records):
     return PREFIXES + "\n".join(dataset(*record) for record in records) + "\n"
 
 
-@pytest.mark.ckan_config("ckanext.dcat.rdf.profiles", PROFILE)
-@pytest.mark.parametrize("serialization", ["anonymous", "explicit"])
-def test_di01_independent_document_graphs(monkeypatch, serialization):
+def mock_independent_documents(monkeypatch, serialization):
     documents = {
         "https://example.invalid/view/a": snapshot(
             ("catalog-a", "Example A", ["a.csv"])
@@ -89,6 +87,13 @@ def test_di01_independent_document_graphs(monkeypatch, serialization):
     monkeypatch.setattr(
         DCATRDFHarvester.__mro__[1], "_get_content_and_type", get_document
     )
+    return documents
+
+
+@pytest.mark.ckan_config("ckanext.dcat.rdf.profiles", PROFILE)
+@pytest.mark.parametrize("serialization", ["anonymous", "explicit"])
+def test_di01_independent_document_graphs(monkeypatch, serialization):
+    documents = mock_independent_documents(monkeypatch, serialization)
     content, kind = StadtzhLosdHarvester()._get_content_and_type(
         "https://example.invalid/catalog", None
     )
@@ -101,7 +106,7 @@ def test_di01_independent_document_graphs(monkeypatch, serialization):
 
 
 @pytest.fixture
-def catalog(monkeypatch):
+def empty_catalog(monkeypatch):
     monkeypatch.setattr(
         StadtzhLosdDcatProfile,
         "_get_publisher_for_dataset_ref",
@@ -122,13 +127,14 @@ def catalog(monkeypatch):
         config=json.dumps({"rdf_format": "text/turtle"}),
     )
 
-    def apply(content):
+    def apply(content=None):
         def get_content(self, url, job, page=1, content_type=None):
             return content, "text/turtle"
 
-        monkeypatch.setattr(
-            StadtzhLosdHarvester, "_get_content_and_type", get_content
-        )
+        if content is not None:
+            monkeypatch.setattr(
+                StadtzhLosdHarvester, "_get_content_and_type", get_content
+            )
         created = helpers.call_action(
             "harvest_job_create", {}, source_id=source["id"], run=False
         )
@@ -151,6 +157,12 @@ def catalog(monkeypatch):
     def show(name):
         return helpers.call_action("package_show", {}, id=name)
 
+    return apply, show
+
+
+@pytest.fixture
+def catalog(empty_catalog):
+    apply, show = empty_catalog
     apply(
         snapshot(
             ("catalog-a", "Example A", ["a.csv", "a-detail.csv"]),
@@ -158,6 +170,23 @@ def catalog(monkeypatch):
         )
     )
     return apply, show
+
+
+@pytest.mark.usefixtures("with_plugins", "clean_db", "clean_index")
+@pytest.mark.ckan_config("ckanext.dcat.rdf.profiles", PROFILE)
+@pytest.mark.parametrize("serialization", ["anonymous", "explicit"])
+def test_di01_persisted_resource_associations(
+    monkeypatch, empty_catalog, serialization
+):
+    apply, show = empty_catalog
+    mock_independent_documents(monkeypatch, serialization)
+    apply()
+    assert {r["url"] for r in show("catalog-a")["resources"]} == {
+        "https://example.invalid/files/a.csv"
+    }
+    assert {r["url"] for r in show("catalog-b")["resources"]} == {
+        "https://example.invalid/files/b.csv"
+    }
 
 
 @pytest.mark.usefixtures("with_plugins", "clean_db", "clean_index")
