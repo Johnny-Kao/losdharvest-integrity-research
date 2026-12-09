@@ -43,9 +43,7 @@ def snapshot(*records):
     return PREFIXES + "\n".join(dataset(*record) for record in records) + "\n"
 
 
-@pytest.mark.ckan_config("ckanext.dcat.rdf.profiles", PROFILE)
-@pytest.mark.parametrize("serialization", ["anonymous", "explicit"])
-def test_di01_independent_document_graphs(monkeypatch, serialization):
+def mock_view_documents(monkeypatch, serialization):
     documents = {
         "https://example.invalid/view/a": snapshot(
             ("catalog-a", "Example A", ["a.csv"])
@@ -89,6 +87,13 @@ def test_di01_independent_document_graphs(monkeypatch, serialization):
     monkeypatch.setattr(
         DCATRDFHarvester.__mro__[1], "_get_content_and_type", get_document
     )
+    return documents
+
+
+@pytest.mark.ckan_config("ckanext.dcat.rdf.profiles", PROFILE)
+@pytest.mark.parametrize("serialization", ["anonymous", "explicit"])
+def test_di01_independent_document_graphs(monkeypatch, serialization):
+    documents = mock_view_documents(monkeypatch, serialization)
     content, kind = StadtzhLosdHarvester()._get_content_and_type(
         "https://example.invalid/catalog", None
     )
@@ -122,13 +127,14 @@ def catalog(monkeypatch):
         config=json.dumps({"rdf_format": "text/turtle"}),
     )
 
+    original_get_content = StadtzhLosdHarvester._get_content_and_type
+
     def apply(content):
         def get_content(self, url, job, page=1, content_type=None):
             return content, "text/turtle"
 
-        monkeypatch.setattr(
-            StadtzhLosdHarvester, "_get_content_and_type", get_content
-        )
+        method = original_get_content if content is None else get_content
+        monkeypatch.setattr(StadtzhLosdHarvester, "_get_content_and_type", method)
         created = helpers.call_action(
             "harvest_job_create", {}, source_id=source["id"], run=False
         )
@@ -219,3 +225,21 @@ def test_di06_snapshot_consistency_after_reordering(catalog):
         )
     )
     assert state() == before
+
+
+@pytest.mark.usefixtures("with_plugins", "clean_db", "clean_index")
+@pytest.mark.ckan_config("ckanext.dcat.rdf.profiles", PROFILE)
+@pytest.mark.parametrize("serialization", ["anonymous", "explicit"])
+def test_di01_independent_resources_persisted(monkeypatch, catalog, serialization):
+    apply, show = catalog
+    mock_view_documents(monkeypatch, serialization)
+    apply(None)
+    for name, title, filename in (
+        ("catalog-a", "Example A", "a.csv"),
+        ("catalog-b", "Example B", "b.csv"),
+    ):
+        data = show(name)
+        assert data["title"] == title
+        assert [r["url"] for r in data["resources"]] == [
+            f"https://example.invalid/files/{filename}"
+        ]
